@@ -11,17 +11,20 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 W="$ROOT/build/rustcheck"
 rm -rf "$W/src"
-for dir in lib client; do
-    (cd "$ROOT" && find "$dir" -name '*.rt') | while read -r f; do
-        mkdir -p "$W/src/$(dirname "$f")"
-        grep -v -e '^#!\[dialect(' -e '^#!\[targets(' "$ROOT/$f" > "$W/src/${f%.rt}.rs"
-    done
-done
+# Turbo: transform files in parallel (each .rt -> .rs is independent);
+# the generated tree is identical to the sequential version.
+export ROOT W
+(cd "$ROOT" && find lib client -name '*.rt') | xargs -P "${JOBS:-$(nproc 2>/dev/null || echo 4)}" -I{} sh -c '
+    f="$1"; mkdir -p "$W/src/$(dirname "$f")"
+    grep -v -e "^#!\[dialect(" -e "^#!\[targets(" "$ROOT/$f" > "$W/src/${f%.rt}.rs"
+' _ {}
 mkdir -p "$W/lib" "$W/client"
 printf '[workspace]\nmembers = ["lib", "client"]\nresolver = "2"\n\n[workspace.lints.rust]\nnon_snake_case = "allow"\n' > "$W/Cargo.toml"
 printf '[package]\nname = "lib"\nversion = "0.0.0"\nedition = "2024"\n\n[lib]\npath = "../src/lib/Lib.rs"\n\n[lints]\nworkspace = true\n' > "$W/lib/Cargo.toml"
 printf '[package]\nname = "client"\nversion = "0.0.0"\nedition = "2024"\n\n[[bin]]\nname = "rattlesol"\npath = "../src/client/Main.rs"\n\n[dependencies]\nlib = { path = "../lib" }\n\n[lints]\nworkspace = true\n' > "$W/client/Cargo.toml"
 cd "$W"
+# Turbo: use all cores for the check build unless the caller pinned jobs.
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$(nproc 2>/dev/null || echo 4)}"
 cargo test
 cargo build
 echo "run: $W/target/debug/rattlesol"

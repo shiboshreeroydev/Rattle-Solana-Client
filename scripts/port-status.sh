@@ -4,8 +4,10 @@
 # reference source that isn't written in Rattle yet.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Turbo: read each first line with a bash builtin instead of forking
+# head(1) per file. Output is identical.
 find client lib -name '*.rt' | sort | while read -r f; do
-    first=$(head -1 "$f")
+    IFS= read -r first < "$f" || first=""
     case "$first" in
         "// RATTLE: written"*) state="written" ;;
         "// RATTLE: partly"*) state="partly written" ;;
